@@ -1,0 +1,13 @@
+# Build artifacts
+build/
+
+# Large ISO files (upload through GitHub Releases)
+*.iso
+
+# Object and executable files
+*.o
+*.elf
+
+# Temporary files
+*~
+*.tmp

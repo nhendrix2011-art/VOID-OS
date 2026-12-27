@@ -39,4 +39,10 @@ VOID-OS 1.0 aims to be a usable, standalone operating system capable of booting 
 
 ---
 
-*VOID-OS — Built from the ground up.*
+*VOID-OS — Built from the ground up.
+
+## Acknowledgments
+
+AI tools, including ChatGPT, were used as development assistants during the creation of VOID-OS, helping with programming guidance, debugging, explanations, and development planning.
+
+The project is directed, tested, and developed by its creator.

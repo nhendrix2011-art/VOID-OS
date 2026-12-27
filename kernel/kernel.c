@@ -11,7 +11,9 @@ char history[10][128];
 int history_count = 0;
 int history_pos = 0;
 int input_pos = 0;
-
+int input_length = 0;
+int prompt_col = 0;
+int displayed_length = 0;
 void outb(u16 port, u8 value)
 {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -76,7 +78,17 @@ void putchar(char c)
     outb(0x3D4, 0x0E);
     outb(0x3D5, position >> 8);
 }
+void set_cursor(int position)
+{
+    col = position;
+    unsigned short vga_position = row * 80 + position;
 
+    outb(0x3D4, 0x0F);
+    outb(0x3D5, vga_position & 0xFF);
+
+    outb(0x3D4, 0x0E);
+    outb(0x3D5, vga_position >> 8);
+}
 void print(const char *s)
 {
     while (*s)
@@ -97,6 +109,27 @@ int equal(const char *a, const char *b)
 void prompt(void)
 {
     print("\nVOID:/> ");
+    prompt_col = col;
+    displayed_length = 0;
+}
+void redraw_input(void)
+{
+    int length = displayed_length;
+
+    if (input_length > length)
+        length = input_length;
+
+    col = prompt_col;
+
+    for (int i = 0; i < length; i++) {
+        if (i < input_length)
+            putchar(input[i]);
+        else
+            putchar(' ');
+    }
+
+    displayed_length = input_length;
+    set_cursor(prompt_col + input_pos);
 }
 void save_history(void)
 {
@@ -135,7 +168,7 @@ save_history();
         clear_screen();
     }
     else if (equal(input, "INFO")) {
-        print("VOID OS v0.4\n");
+        print("VOID OS v0.5\n");
         print("32-BIT KERNEL\n");
         print("RUNNING IN QEMU\n");
     }
@@ -151,8 +184,9 @@ save_history();
         print("UNKNOWN COMMAND\n");
     }
 
-    input_pos = 0;
-    input[0] = '\0';
+input_pos = 0;
+input_length = 0;
+input[0] = '\0';
     prompt();
 }
 
@@ -179,81 +213,97 @@ void keyboard(void)
     if (!(inb(0x64) & 1))
         return;
 
-u8 code = inb(0x60);
+    u8 code = inb(0x60);
 
-if (code == 0xE0) {
-    extended_key = 1;
-    return;
-}
-
-if (extended_key) {
-    extended_key = 0;
-
-    if (code == 0x48 && history_pos > 0) {
-        history_pos--;
-
-        while (input_pos > 0) {
-            input_pos--;
-            putchar('\b');
-        }
-
-        for (int i = 0; history[history_pos][i]; i++) {
-            input[input_pos++] = history[history_pos][i];
-            putchar(history[history_pos][i]);
-        }
-
-        input[input_pos] = '\0';
+    if (code == 0xE0) {
+        extended_key = 1;
+        return;
     }
-    else if (code == 0x50 && history_pos < history_count) {
-        history_pos++;
 
-        while (input_pos > 0) {
+    if (extended_key) {
+        extended_key = 0;
+
+        if (code & 0x80)
+            return;
+
+        if (code == 0x4B && input_pos > 0) {
             input_pos--;
-            putchar('\b');
+            set_cursor(prompt_col + input_pos);
         }
+        else if (code == 0x4D && input_pos < input_length) {
+            input_pos++;
+            set_cursor(prompt_col + input_pos);
+        }
+        else if (code == 0x48 && history_pos > 0) {
+            history_pos--;
 
-        if (history_pos < history_count) {
-            for (int i = 0; history[history_pos][i]; i++) {
-                input[input_pos++] = history[history_pos][i];
-                putchar(history[history_pos][i]);
+            int i = 0;
+            while (history[history_pos][i] && i < 127) {
+                input[i] = history[history_pos][i];
+                i++;
             }
+
+            input_length = i;
+            input_pos = i;
+            input[i] = '\0';
+            redraw_input();
+        }
+        else if (code == 0x50 && history_pos < history_count) {
+            history_pos++;
+
+            int i = 0;
+            if (history_pos < history_count) {
+                while (history[history_pos][i] && i < 127) {
+                    input[i] = history[history_pos][i];
+                    i++;
+                }
+            }
+
+            input_length = i;
+            input_pos = i;
+            input[i] = '\0';
+            redraw_input();
         }
 
-        input[input_pos] = '\0';
+        return;
     }
 
-    return;
-}
+    if (code & 0x80)
+        return;
 
-if (code & 0x80)
-    return;
-
-if (code == 0x1C) {
-        input[input_pos] = '\0';
+    if (code == 0x1C) {
+        input[input_length] = '\0';
         execute();
     }
     else if (code == 0x0E) {
         if (input_pos > 0) {
+            for (int i = input_pos - 1; i < input_length - 1; i++)
+                input[i] = input[i + 1];
+
+            input_length--;
             input_pos--;
-            input[input_pos] = '\0';
-            putchar('\b');
+            input[input_length] = '\0';
+            redraw_input();
         }
     }
     else if (code < 128 && keymap[code]) {
-        if (input_pos < 126) {
-            char c = keymap[code];
-            input[input_pos++] = c;
-            input[input_pos] = '\0';
-            putchar(c);
+        if (input_length < 126) {
+            for (int i = input_length; i > input_pos; i--)
+                input[i] = input[i - 1];
+
+            input[input_pos] = keymap[code];
+            input_length++;
+            input_pos++;
+            input[input_length] = '\0';
+            redraw_input();
         }
     }
 }
-
 void kernel_main(void)
 {
     clear_screen();
 
-    print("VOID OS v0.4\n");
+    print("VOID OS v0.5\n");
     print("------------------------------\n");
     print("System ready.\n");
     print("Type HELP for commands.\n");

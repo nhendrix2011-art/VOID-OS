@@ -162,15 +162,28 @@ save_history();
         print("HELP  - COMMAND LIST\n");
         print("CLEAR - CLEAR SCREEN\n");
         print("INFO  - SYSTEM INFO\n");
+        print("REBOOT- RESTART SYSTEM\n");
         print("ECHO  - PRINT TEXT\n");
     }
     else if (equal(input, "CLEAR")) {
         clear_screen();
     }
     else if (equal(input, "INFO")) {
-        print("VOID OS v0.5\n");
+        print("VOID OS v0.5.1\n");
         print("32-BIT KERNEL\n");
         print("RUNNING IN QEMU\n");
+    }
+    else if (equal(input, "REBOOT")) {
+        print("REBOOTING...\n");
+
+        while (inb(0x64) & 0x02) {
+        }
+
+        outb(0x64, 0xFE);
+
+        for (;;) {
+            __asm__ volatile ("hlt");
+        }
     }
     else if (input[0] == 'E' &&
              input[1] == 'C' &&
@@ -190,11 +203,29 @@ input[0] = '\0';
     prompt();
 }
 
-char keymap[128] = {
+char keymap_lower[128] = {
     [0x02]='1', [0x03]='2', [0x04]='3',
     [0x05]='4', [0x06]='5', [0x07]='6',
     [0x08]='7', [0x09]='8', [0x0A]='9',
     [0x0B]='0', [0x0C]='-', [0x0D]='=',
+    [0x10]='q', [0x11]='w', [0x12]='e',
+    [0x13]='r', [0x14]='t', [0x15]='y',
+    [0x16]='u', [0x17]='i', [0x18]='o',
+    [0x19]='p',
+    [0x1E]='a', [0x1F]='s', [0x20]='d',
+    [0x21]='f', [0x22]='g', [0x23]='h',
+    [0x24]='j', [0x25]='k', [0x26]='l',
+    [0x2C]='z', [0x2D]='x', [0x2E]='c',
+    [0x2F]='v', [0x30]='b', [0x31]='n',
+    [0x32]='m',
+    [0x39]=' '
+};
+
+char keymap_upper[128] = {
+    [0x02]='!', [0x03]='@', [0x04]='#',
+    [0x05]='$', [0x06]='%', [0x07]='^',
+    [0x08]='&', [0x09]='*', [0x0A]='(',
+    [0x0B]=')', [0x0C]='_', [0x0D]='+',
     [0x10]='Q', [0x11]='W', [0x12]='E',
     [0x13]='R', [0x14]='T', [0x15]='Y',
     [0x16]='U', [0x17]='I', [0x18]='O',
@@ -207,6 +238,9 @@ char keymap[128] = {
     [0x32]='M',
     [0x39]=' '
 };
+
+int left_shift = 0;
+int right_shift = 0;
 int extended_key = 0;
 void keyboard(void)
 {
@@ -225,6 +259,25 @@ void keyboard(void)
 
         if (code & 0x80)
             return;
+    if (code == 0x2A) {
+        left_shift = 1;
+        return;
+    }
+
+    if (code == 0x36) {
+        right_shift = 1;
+        return;
+    }
+
+    if (code == 0xAA) {
+        left_shift = 0;
+        return;
+    }
+
+    if (code == 0xB6) {
+        right_shift = 0;
+        return;
+    }
 
         if (code == 0x4B && input_pos > 0) {
             input_pos--;
@@ -268,6 +321,26 @@ void keyboard(void)
         return;
     }
 
+    if (code == 0x2A) {
+        left_shift = 1;
+        return;
+    }
+
+    if (code == 0x36) {
+        right_shift = 1;
+        return;
+    }
+
+    if (code == 0xAA) {
+        left_shift = 0;
+        return;
+    }
+
+    if (code == 0xB6) {
+        right_shift = 0;
+        return;
+    }
+
     if (code & 0x80)
         return;
 
@@ -286,12 +359,15 @@ void keyboard(void)
             redraw_input();
         }
     }
-    else if (code < 128 && keymap[code]) {
+else if (code < 128 &&
+         (left_shift || right_shift ? keymap_upper[code] : keymap_lower[code])) {
         if (input_length < 126) {
             for (int i = input_length; i > input_pos; i--)
                 input[i] = input[i - 1];
 
-            input[input_pos] = keymap[code];
+input[input_pos] = left_shift || right_shift
+                   ? keymap_upper[code]
+                   : keymap_lower[code];
             input_length++;
             input_pos++;
             input[input_length] = '\0';
@@ -303,7 +379,7 @@ void kernel_main(void)
 {
     clear_screen();
 
-    print("VOID OS v0.5\n");
+    print("VOID OS v0.5.1\n");
     print("------------------------------\n");
     print("System ready.\n");
     print("Type HELP for commands.\n");
